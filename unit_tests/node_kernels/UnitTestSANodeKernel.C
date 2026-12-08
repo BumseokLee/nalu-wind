@@ -13,6 +13,9 @@
 
 #include "node_kernels/SANuTildaNodeKernel.h"
 #include "node_kernels/SANuTildaAFTNodeKernel.h"
+#include "node_kernels/AFTGammaNodeKernel.h"
+
+#include <cmath>
 
 namespace {
 
@@ -35,7 +38,7 @@ namespace sa_neg {
 static constexpr double rhs = 0.022162089083878643;
 static constexpr double lhs = 1.6263089083878639;
 } // namespace sa_neg
-// AFT with aftGamma = -0.5
+// AFT with gamma = exp(-0.5), the AFT2019b golds for ln(gamma) = -0.5
 namespace aft_std {
 static constexpr double rhs = 0.0053832692827119194;
 static constexpr double lhs = 0.47141203577617979;
@@ -49,6 +52,22 @@ static constexpr double rhs = 0.022162089083878643;
 static constexpr double lhs = 1.6263089083878639;
 } // namespace aft_neg
 } // namespace sa_golds
+
+// AFT2022 gamma source: rho = 1, mu = 0.01, mu_t = 0.005, Omega = S = 2,
+// dual volume = 0.125, fsti = 0.15 (N_crit = 8.306122403513076).
+// Golds computed independently in Python.
+namespace aft_gamma_golds {
+// n-tilde = 12, gamma = 0.5: onset active (F_onset = 0.4476329045206634)
+namespace onset {
+static constexpr double rhs = 5.23681481349905;
+static constexpr double lhs = 11.937898640119174;
+} // namespace onset
+// n-tilde = 2, gamma = 0.5: laminar, destruction only (F_onset = 0)
+namespace laminar {
+static constexpr double rhs = -0.3585964930092423;
+static constexpr double lhs = 0.7470760271025881;
+} // namespace laminar
+} // namespace aft_gamma_golds
 
 class SAKernelHex8Mesh : public LowMachKernelHex8Mesh
 {
@@ -136,6 +155,65 @@ public:
   sierra::kynema_ugf::VectorFieldType* dnutdx_{nullptr};
 };
 
+class AFTGammaKernelHex8Mesh : public SAKernelHex8Mesh
+{
+public:
+  AFTGammaKernelHex8Mesh()
+    : SAKernelHex8Mesh(),
+      nTilda_(
+        &meta_->declare_field<double>(stk::topology::NODE_RANK, "aft_n_tilda")),
+      tvisc_(&meta_->declare_field<double>(
+        stk::topology::NODE_RANK, "turbulent_viscosity"))
+  {
+    stk::mesh::put_field_on_mesh(*nTilda_, meta_->universal_part(), nullptr);
+    stk::mesh::put_field_on_mesh(*tvisc_, meta_->universal_part(), nullptr);
+  }
+
+  void fill_aft_fields(const double nTilda, const double gamma)
+  {
+    fill_sa_fields(0.0, gamma);
+
+    stk::mesh::field_fill(nTilda, *nTilda_);
+    stk::mesh::field_fill(0.005, *tvisc_);
+
+    for (stk::mesh::FieldBase* fld :
+         std::vector<stk::mesh::FieldBase*>{nTilda_, tvisc_}) {
+      fld->modify_on_host();
+      fld->sync_to_device();
+    }
+  }
+
+  void run_and_check_gamma(const double rhsGold, const double lhsGold)
+  {
+    solnOpts_.meshMotion_ = false;
+    solnOpts_.externalMeshDeformation_ = false;
+    solnOpts_.initialize_turbulence_constants();
+
+    unit_test_utils::NodeHelperObjects helperObjs(
+      bulk_, stk::topology::HEX_8, 1, partVec_[0]);
+    helperObjs.realm.solutionOptions_
+      ->turbModelConstantMap_[sierra::kynema_ugf::TM_fsti] = 0.15;
+
+    helperObjs.nodeAlg->add_kernel<sierra::kynema_ugf::AFTGammaNodeKernel>(
+      *meta_);
+    helperObjs.execute();
+
+    EXPECT_EQ(helperObjs.linsys->rhs_.extent(0), 8u);
+
+    double lhs[8][8] = {};
+    for (int i = 0; i < 8; ++i)
+      lhs[i][i] = lhsGold;
+
+    unit_test_kernel_utils::expect_all_near(
+      helperObjs.linsys->rhs_, rhsGold, 1.0e-12);
+    unit_test_kernel_utils::expect_all_near<8>(
+      helperObjs.linsys->lhs_, lhs, 1.0e-12);
+  }
+
+  sierra::kynema_ugf::ScalarFieldType* nTilda_{nullptr};
+  sierra::kynema_ugf::ScalarFieldType* tvisc_{nullptr};
+};
+
 } // namespace
 
 TEST_F(SAKernelHex8Mesh, NGP_sa_nutilda_node)
@@ -173,7 +251,7 @@ TEST_F(SAKernelHex8Mesh, NGP_sa_aft_nutilda_node)
   if (bulk_->parallel_size() > 1)
     return;
 
-  fill_sa_fields(0.005, -0.5);
+  fill_sa_fields(0.005, std::exp(-0.5));
   run_and_check<sierra::kynema_ugf::SANuTildaAFTNodeKernel>(
     sa_golds::aft_std::rhs, sa_golds::aft_std::lhs);
 }
@@ -183,7 +261,7 @@ TEST_F(SAKernelHex8Mesh, NGP_sa_aft_nutilda_modified_stilda_node)
   if (bulk_->parallel_size() > 1)
     return;
 
-  fill_sa_fields(0.05, -0.5);
+  fill_sa_fields(0.05, std::exp(-0.5));
   run_and_check<sierra::kynema_ugf::SANuTildaAFTNodeKernel>(
     sa_golds::aft_mod::rhs, sa_golds::aft_mod::lhs);
 }
@@ -193,7 +271,37 @@ TEST_F(SAKernelHex8Mesh, NGP_sa_aft_nutilda_negative_node)
   if (bulk_->parallel_size() > 1)
     return;
 
-  fill_sa_fields(-0.02, -0.5);
+  fill_sa_fields(-0.02, std::exp(-0.5));
   run_and_check<sierra::kynema_ugf::SANuTildaAFTNodeKernel>(
     sa_golds::aft_neg::rhs, sa_golds::aft_neg::lhs);
+}
+
+TEST(AFT2022, critical_amplification_matches_paper)
+{
+  // Djeddi, Coder & Ekici (2022), Table 4 calibrated N_crit values
+  EXPECT_NEAR(
+    sierra::kynema_ugf::aft2022_critical_amplification(3.0), 1.212, 1.0e-3);
+  EXPECT_NEAR(
+    sierra::kynema_ugf::aft2022_critical_amplification(6.0), 0.116, 1.0e-3);
+  EXPECT_NEAR(
+    sierra::kynema_ugf::aft2022_critical_amplification(0.0), 9.0064, 1.0e-12);
+}
+
+TEST_F(AFTGammaKernelHex8Mesh, NGP_aft_gamma_onset_node)
+{
+  if (bulk_->parallel_size() > 1)
+    return;
+
+  fill_aft_fields(12.0, 0.5);
+  run_and_check_gamma(aft_gamma_golds::onset::rhs, aft_gamma_golds::onset::lhs);
+}
+
+TEST_F(AFTGammaKernelHex8Mesh, NGP_aft_gamma_laminar_node)
+{
+  if (bulk_->parallel_size() > 1)
+    return;
+
+  fill_aft_fields(2.0, 0.5);
+  run_and_check_gamma(
+    aft_gamma_golds::laminar::rhs, aft_gamma_golds::laminar::lhs);
 }

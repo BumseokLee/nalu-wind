@@ -11,11 +11,25 @@
 
 #include "node_kernels/NodeKernel.h"
 #include "stk_mesh/base/NgpField.hpp"
+#include "stk_math/StkMath.hpp"
 
 namespace sierra {
 namespace kynema_ugf {
 
 class Realm;
+
+// AFT2022 (Djeddi, Coder & Ekici 2022, Eq. 22 and Table 5): calibrated
+// critical amplification factor as a quartic in the limited freestream
+// turbulence intensity tau = 2.5 tanh(Tu% / 2.5). Positive for Tu up to
+// roughly 9.5%.
+template <typename T>
+KOKKOS_INLINE_FUNCTION T
+aft2022_critical_amplification(const T tuPercent)
+{
+  const T tau = 2.5 * stk::math::tanh(tuPercent / 2.5);
+  return 9.0064 +
+         tau * (-4.4958 + tau * (-1.4208 + tau * (1.5920 + tau * (-0.3532))));
+}
 
 class AFTGammaNodeKernel : public NGPNodeKernel<AFTGammaNodeKernel>
 {

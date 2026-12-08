@@ -81,8 +81,11 @@ AFTNTildaNodeKernel::execute(
   const DblType strainMagnitude = stk::math::sqrt(2.0 * strainSquared);
   const DblType vorticityMagnitude = stk::math::sqrt(2.0 * vorticitySquared);
 
-  const DblType hLocal =
-    wallDistance * wallDistance * dvnn / stk::math::max(nu, 1.0e-16);
+  // AFT2022: the local shape factor is limited to [-0.25, 200] for stability
+  const DblType hLocal = stk::math::min(
+    stk::math::max(
+      wallDistance * wallDistance * dvnn / stk::math::max(nu, 1.0e-16), -0.25),
+    200.0);
   const DblType h12 =
     stk::math::min(stk::math::max(0.26 * hLocal + 2.4, 2.2), 20.0);
   const DblType h12MinusOne = stk::math::max(h12 - 1.0, 1.0e-16);

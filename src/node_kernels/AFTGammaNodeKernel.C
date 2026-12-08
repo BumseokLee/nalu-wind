@@ -55,7 +55,7 @@ AFTGammaNodeKernel::execute(
   using DblType = NodeKernelTraits::DblType;
 
   const DblType nTilda = nTilda_.get(node, 0);
-  const DblType aftGamma = aftGamma_.get(node, 0);
+  const DblType intermittency = aftGamma_.get(node, 0);
   const DblType rho = density_.get(node, 0);
   const DblType mu = viscosity_.get(node, 0);
   const DblType muT = tvisc_.get(node, 0);
@@ -78,9 +78,9 @@ AFTGammaNodeKernel::execute(
   const DblType vorticityMagnitude = stk::math::sqrt(2.0 * vorticitySquared);
   const DblType turbulenceReynolds = muT / stk::math::max(mu, 1.0e-16);
 
+  // AFT2022 (Eq. 22): calibrated critical amplification factor
   const DblType tuPercent = stk::math::max(freestreamTuPercent_, 1.0e-16);
-  const DblType tau = 2.5 * stk::math::tanh(tuPercent / 2.5);
-  const DblType nCritical = -8.43 - 2.4 * stk::math::log(tau / 100.0);
+  const DblType nCritical = aft2022_critical_amplification(tuPercent);
   const DblType FonsetOne = nTilda / nCritical;
   const DblType FonsetTwo = stk::math::min(FonsetOne, 2.0);
   const DblType FonsetThree =
@@ -89,18 +89,21 @@ AFTGammaNodeKernel::execute(
   const DblType fTurb =
     stk::math::exp(-stk::math::pow(turbulenceReynolds / 2.0, 4.0));
 
-  const DblType intermittency = stk::math::exp(aftGamma);
-  const DblType productionCoefficient = 100.0 * rho * strainMagnitude * Fonset;
-  const DblType destructionCoefficient =
-    0.06 * rho * vorticityMagnitude * fTurb;
+  // AFT2022 (Eq. 3) transports the intermittency itself:
+  //   P = c1 rho S Fonset (1 - gamma), D = c2 rho Omega Fturb (c3 gamma - 1)
+  const DblType c1 = 100.0;
+  const DblType c2 = 0.06;
+  const DblType c3 = 50.0;
+  const DblType productionCoefficient = c1 * rho * strainMagnitude * Fonset;
+  const DblType destructionCoefficient = c2 * rho * vorticityMagnitude * fTurb;
   const DblType production = productionCoefficient * (1.0 - intermittency);
   const DblType destruction =
-    destructionCoefficient * (50.0 * intermittency - 1.0);
+    destructionCoefficient * (c3 * intermittency - 1.0);
 
   rhs(0) += (production - destruction) * dualVolume;
-  lhs(0, 0) += intermittency *
-               (productionCoefficient + 50.0 * destructionCoefficient) *
-               dualVolume;
+  // -d(P - D)/dgamma = c1 rho S Fonset + c2 c3 rho Omega Fturb >= 0
+  lhs(0, 0) +=
+    (productionCoefficient + c3 * destructionCoefficient) * dualVolume;
 }
 
 } // namespace kynema_ugf

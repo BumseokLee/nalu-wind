@@ -100,6 +100,15 @@ AFTGammaEquationSystem::AFTGammaEquationSystem(EquationSystems& eqSystems)
       "AFTGammaEquationSystem: the AFT transition model requires a "
       "positive freestream turbulence intensity; set "
       "turbulence_model_constants: fsti: <Tu in %> in solution_options");
+
+  // The AFT2022 N_crit fit (Eq. 22) turns negative above Tu of about 9.5%
+  const double nCritical =
+    aft2022_critical_amplification(realm_.get_turb_model_constant(TM_fsti));
+  if (nCritical <= 0.0)
+    throw std::runtime_error(
+      "AFTGammaEquationSystem: the AFT2022 critical amplification factor is "
+      "not positive for the given fsti; the calibrated fit is valid for Tu "
+      "below about 9.5%");
 }
 
 AFTGammaEquationSystem::~AFTGammaEquationSystem() = default;
@@ -247,7 +256,8 @@ AFTGammaEquationSystem::register_inflow_bc(
     meta_data.declare_field<double>(stk::topology::NODE_RANK, "aft_gamma_bc"));
   stk::mesh::put_field_on_mesh(*theBcField, *part, nullptr);
 
-  std::vector<double> userSpec(1, 0.0);
+  // AFT2022: gamma = 1 at inflow and open boundaries
+  std::vector<double> userSpec(1, 1.0);
   ConstantAuxFunction* theAuxFunc = new ConstantAuxFunction(0, 1, userSpec);
   AuxFunctionAlgorithm* auxAlg = new AuxFunctionAlgorithm(
     realm_, part, theBcField, theAuxFunc, stk::topology::NODE_RANK);
@@ -294,7 +304,8 @@ AFTGammaEquationSystem::register_open_bc(
     stk::topology::NODE_RANK, "open_aft_gamma_bc"));
   stk::mesh::put_field_on_mesh(*theBcField, *part, nullptr);
 
-  std::vector<double> userSpec(1, 0.0);
+  // AFT2022: gamma = 1 at inflow and open boundaries
+  std::vector<double> userSpec(1, 1.0);
   ConstantAuxFunction* theAuxFunc = new ConstantAuxFunction(0, 1, userSpec);
   AuxFunctionAlgorithm* auxAlg = new AuxFunctionAlgorithm(
     realm_, part, theBcField, theAuxFunc, stk::topology::NODE_RANK);
@@ -438,11 +449,21 @@ AFTGammaEquationSystem::update_and_clip()
 
   aftGammaNp1.sync_to_device();
 
+  // AFT2022: maximum change per update relative to the previous value
+  const double maxRelativeChange = 0.5;
+
   kynema_ugf_ngp::run_entity_algorithm(
     "AFTGamma::update_and_clip", ngpMesh, stk::topology::NODE_RANK, sel,
     KOKKOS_LAMBDA(const MeshIndex& mi) {
-      const double aftGammaNew = aftGammaNp1.get(mi, 0) + gammaTmp.get(mi, 0);
-      aftGammaNp1.get(mi, 0) = stk::math::min(aftGammaNew, 0.0);
+      // Limit the update to 50% of the previous value (floored at 1 so that
+      // a zero field can still evolve), then bound gamma to [0, 1]
+      const double gammaOld = aftGammaNp1.get(mi, 0);
+      const double maxDelta =
+        maxRelativeChange * stk::math::max(stk::math::abs(gammaOld), 1.0);
+      const double delta = stk::math::min(
+        stk::math::max(gammaTmp.get(mi, 0), -maxDelta), maxDelta);
+      aftGammaNp1.get(mi, 0) =
+        stk::math::min(stk::math::max(gammaOld + delta, 0.0), 1.0);
     });
 
   aftGammaNp1.modify_on_device();

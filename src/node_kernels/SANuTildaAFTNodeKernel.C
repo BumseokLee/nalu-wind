@@ -70,7 +70,7 @@ SANuTildaAFTNodeKernel::execute(
   using DblType = NodeKernelTraits::DblType;
 
   const DblType nuTilda = nuTilda_.get(node, 0);
-  const DblType aftGamma = aftGamma_.get(node, 0);
+  const DblType intermittency = aftGamma_.get(node, 0);
   const DblType rho = density_.get(node, 0);
   const DblType mu = viscosity_.get(node, 0);
   const DblType dVol = dualNodalVolume_.get(node, 0);
@@ -167,7 +167,8 @@ SANuTildaAFTNodeKernel::execute(
                         stk::math::pow(g6 + Cw3_6, 7.0 / 6.0);
   const DblType dfwdNuTilda = dfwdg * dgdNuTilda;
 
-  const DblType ft2 = Ct3_ * (1.0 - stk::math::exp(aftGamma));
+  // AFT2022 (Eq. 8): ft2 = ct3 (1 - gamma) with the transported gamma
+  const DblType ft2 = Ct3_ * (1.0 - intermittency);
   const DblType invKappa2 = 1.0 / (kappa_ * kappa_);
 
   const DblType P_sa = Cb1_ * STilda * nuTilda * (1.0 - ft2);

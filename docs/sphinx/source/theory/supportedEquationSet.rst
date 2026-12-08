@@ -943,18 +943,19 @@ transport equation.
 
 Amplification Factor Transport (AFT) Transition Model Formulation
 +++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-The SA-AFT2019b transition model :cite:`Coder:2019` is coupled with the SA-neg model.
-The model solves transport equations for the amplification factor, :math:`\tilde{n}`, and the
-logarithm of the intermittency, :math:`\tilde{\gamma} = \ln \gamma`:
+The SA-AFT2022 transition model :cite:`Djeddi:2022` is coupled with the SA-neg model. It follows
+AFT2019b :cite:`Coder:2019`, but transports the intermittency, :math:`\gamma`, directly instead of
+its logarithm, and uses a recalibrated critical amplification factor. The model solves transport
+equations for the amplification factor, :math:`\tilde{n}`, and the intermittency, :math:`\gamma`:
 
 .. math::
    \frac{D(\rho \tilde{n})}{Dt} = \rho \Omega F_{crit} F_{growth} \frac{d\tilde{n}}{dRe_{\theta}}
    + \frac{\partial}{\partial x_j} \left[ \sigma_n (\mu + \mu_t) \frac{\partial \tilde{n}}{\partial x_j} \right]
 
 .. math::
-   \frac{D(\rho \tilde{\gamma})}{Dt} = c_1 \rho S F_{onset} \left[ 1 - e^{\tilde{\gamma}} \right]
-   - c_2 \rho \Omega F_{turb} \left[ c_3 e^{\tilde{\gamma}} - 1 \right]
-   + \frac{\partial}{\partial x_j} \left[ \left( \mu + \frac{\mu_t}{\sigma_{\gamma}} \right) \frac{\partial \tilde{\gamma}}{\partial x_j} \right]
+   \frac{D(\rho \gamma)}{Dt} = c_1 \rho S F_{onset} \left( 1 - \gamma \right)
+   - c_2 \rho \Omega F_{turb} \left( c_3 \gamma - 1 \right)
+   + \frac{\partial}{\partial x_j} \left[ \left( \mu + \frac{\mu_t}{\sigma_{\gamma}} \right) \frac{\partial \gamma}{\partial x_j} \right]
 
 The source terms of the :math:`\tilde{n}` equation depend on the shape factor estimated from the local flow,
 
@@ -962,7 +963,7 @@ The source terms of the :math:`\tilde{n}` equation depend on the shape factor es
    H_L = \frac{d_w^2}{\nu} \left[ \frac{\partial}{\partial x_i} \left( u_j \frac{\partial d_w}{\partial x_j} \right) \right] \frac{\partial d_w}{\partial x_i}, \quad
    H_{12} = 0.26 H_L + 2.4
 
-where :math:`H_{12}` is limited to :math:`[2.2, 20]`. Growth starts once the vorticity Reynolds number exceeds its critical value,
+where :math:`H_L` is limited to :math:`[-0.25, 200]` and :math:`H_{12}` to :math:`[2.2, 20]`. Growth starts once the vorticity Reynolds number exceeds its critical value,
 
 .. math::
    F_{crit} = \begin{cases} 1, & Re_V \ge k_V Re_{\theta,0} \\ 0, & \text{otherwise} \end{cases}, \quad
@@ -978,19 +979,25 @@ The transition onset criteria are defined as:
 
 .. math::
    F_{turb}=e^{-\left ( \frac{R_{T}}{2} \right )^{4}}, \quad R_T=\frac{\mu_t}{\mu}, \quad
-   N_{crit} = -8.43 - 2.4 \ln \left( \frac{\tau}{100} \right), \quad \tau = 2.5 \tanh \left( \frac{Tu}{2.5} \right)
+   N_{crit} = a_0 + a_1 \tau + a_2 \tau^2 + a_3 \tau^3 + a_4 \tau^4, \quad \tau = 2.5 \tanh \left( \frac{Tu}{2.5} \right)
 
-where the freestream turbulence intensity, :math:`Tu` (%), is required as ``fsti`` in ``turbulence_model_constants``.
+with the calibrated coefficients :math:`a_0 = 9.0064`, :math:`a_1 = -4.4958`, :math:`a_2 = -1.4208`,
+:math:`a_3 = 1.5920`, and :math:`a_4 = -0.3532` :cite:`Djeddi:2022`,
+
+and the freestream turbulence intensity, :math:`Tu` (%), is required as ``fsti`` in ``turbulence_model_constants``.
 The model constants are:
 
 .. math::
    \sigma_n=1.0, \quad c_1=100, \quad c_2=0.06, \quad c_3=50, \quad \sigma_{\gamma}=1.0
 
 The AFT model is coupled with the SA-neg model by replacing :math:`f_{t2}` with
-:math:`c_{t3} \left[ 1 - e^{\tilde{\gamma}} \right]` for :math:`\tilde{\nu} \ge 0`; the SA-neg branch is
-unchanged for :math:`\tilde{\nu} < 0`. Both :math:`\tilde{n}` and :math:`\tilde{\gamma}` are zero at the
-freestream with zero-gradient conditions at walls, and are limited to :math:`\tilde{n} \ge 0` and
-:math:`\tilde{\gamma} \le 0`. A freestream value of :math:`\tilde{\nu}_{\infty} = 0.1 \nu_{\infty}` is recommended.
+:math:`c_{t3} \left( 1 - \gamma \right)` for :math:`\tilde{\nu} \ge 0`; the SA-neg branch keeps the
+constant :math:`c_{t3}` for :math:`\tilde{\nu} < 0`. At the freestream, :math:`\tilde{n} = 0` and
+:math:`\gamma = 1`, with zero-gradient conditions at walls. The solutions are bounded to
+:math:`\tilde{n} \in [-1, 20]` and :math:`\gamma \in [0, 1]`, and each update of :math:`\tilde{n}` and
+:math:`\gamma` is limited to 50% of the previous value (with a floor of 1 on the reference
+magnitude, so that a zero field can still evolve). The density-gradient term in the conservative
+SA form used by :cite:`Djeddi:2022` is omitted because the flow is solved as incompressible. A freestream value of :math:`\tilde{\nu}_{\infty} = 0.1 \nu_{\infty}` is recommended.
 
 Detached Eddy Simulation (DES) Formulation
 ++++++++++++++++++++++++++++++++++++++++++

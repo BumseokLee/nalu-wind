@@ -36,7 +36,7 @@ linear_solvers:
     bamg_debug: 0
     output_level: 0
 
-  # solver for the scalars SA nu_tilda, AFT n_tilda, gamma_tilda
+  # solver for the scalars SA nu_tilda, AFT n_tilda, gamma
   - name: solve_scalar
     type: hypre
     method: hypre_gmres
@@ -193,7 +193,7 @@ realms:
           # 0.1 * nu_inf
           sa_nu_tilda: 8.525e-07
           aft_n_tilda: 0.0
-          aft_gamma: 0.0
+          aft_gamma: 1.0
 
     material_properties:
       target_name: [Flow-QUAD]

@@ -489,11 +489,21 @@ AFTNTildaEquationSystem::update_and_clip()
 
   nTildaNp1.sync_to_device();
 
+  // AFT2022: maximum change per update relative to the previous value
+  const double maxRelativeChange = 0.5;
+
   kynema_ugf_ngp::run_entity_algorithm(
     "AFTN::update_and_clip", ngpMesh, stk::topology::NODE_RANK, sel,
     KOKKOS_LAMBDA(const MeshIndex& mi) {
-      const double nTildaNew = nTildaNp1.get(mi, 0) + nTmp.get(mi, 0);
-      nTildaNp1.get(mi, 0) = stk::math::max(nTildaNew, 0.0);
+      // Limit the update to 50% of the previous value (floored at 1 so that
+      // a zero field can still evolve), then bound n-tilde to [-1, 20]
+      const double nTildaOld = nTildaNp1.get(mi, 0);
+      const double maxDelta =
+        maxRelativeChange * stk::math::max(stk::math::abs(nTildaOld), 1.0);
+      const double delta =
+        stk::math::min(stk::math::max(nTmp.get(mi, 0), -maxDelta), maxDelta);
+      nTildaNp1.get(mi, 0) =
+        stk::math::min(stk::math::max(nTildaOld + delta, -1.0), 20.0);
     });
 
   nTildaNp1.modify_on_device();

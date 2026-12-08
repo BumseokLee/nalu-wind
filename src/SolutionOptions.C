@@ -626,7 +626,7 @@ SolutionOptions::load(const YAML::Node& y_node)
     }
   } else if (aftEqActive) {
     KynemaUGFEnv::self().kynema_ugfOutputP0()
-      << "Transition Model is: SA-AFT2019b w/ constant Tu" << std::endl;
+      << "Transition Model is: SA-AFT2022 w/ constant Tu" << std::endl;
   } else {
     KynemaUGFEnv::self().kynema_ugfOutputP0()
       << "No Transition Model" << std::endl;
