@@ -21,7 +21,7 @@ namespace kynema_ugf {
 SANuTildaAFTNodeKernel::SANuTildaAFTNodeKernel(const stk::mesh::MetaData& meta)
   : NGPNodeKernel<SANuTildaAFTNodeKernel>(),
     nuTildaID_(get_field_ordinal(meta, "sa_nu_tilda")),
-    aftGammaTildaID_(get_field_ordinal(meta, "aft_gamma_tilda")),
+    aftGammaID_(get_field_ordinal(meta, "aft_gamma")),
     densityID_(get_field_ordinal(meta, "density")),
     viscosityID_(get_field_ordinal(meta, "viscosity")),
     dudxID_(get_field_ordinal(meta, "dudx")),
@@ -38,7 +38,7 @@ SANuTildaAFTNodeKernel::setup(Realm& realm)
   const auto& fieldMgr = realm.ngp_field_manager();
 
   nuTilda_ = fieldMgr.get_field<double>(nuTildaID_);
-  aftGammaTilda_ = fieldMgr.get_field<double>(aftGammaTildaID_);
+  aftGamma_ = fieldMgr.get_field<double>(aftGammaID_);
   density_ = fieldMgr.get_field<double>(densityID_);
   viscosity_ = fieldMgr.get_field<double>(viscosityID_);
   dudx_ = fieldMgr.get_field<double>(dudxID_);
@@ -70,7 +70,7 @@ SANuTildaAFTNodeKernel::execute(
   using DblType = NodeKernelTraits::DblType;
 
   const DblType nuTilda = nuTilda_.get(node, 0);
-  const DblType gammaTilda = aftGammaTilda_.get(node, 0);
+  const DblType aftGamma = aftGamma_.get(node, 0);
   const DblType rho = density_.get(node, 0);
   const DblType mu = viscosity_.get(node, 0);
   const DblType dVol = dualNodalVolume_.get(node, 0);
@@ -167,7 +167,7 @@ SANuTildaAFTNodeKernel::execute(
                         stk::math::pow(g6 + Cw3_6, 7.0 / 6.0);
   const DblType dfwdNuTilda = dfwdg * dgdNuTilda;
 
-  const DblType ft2 = Ct3_ * (1.0 - stk::math::exp(gammaTilda));
+  const DblType ft2 = Ct3_ * (1.0 - stk::math::exp(aftGamma));
   const DblType invKappa2 = 1.0 / (kappa_ * kappa_);
 
   const DblType P_sa = Cb1_ * STilda * nuTilda * (1.0 - ft2);

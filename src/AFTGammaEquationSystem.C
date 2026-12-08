@@ -6,7 +6,7 @@
 // This software is released under the BSD 3-clause license. See LICENSE file
 // for more details.
 
-#include <AFTGammaTildaEquationSystem.h>
+#include <AFTGammaEquationSystem.h>
 #include <AlgorithmDriver.h>
 #include <AssembleScalarNonConformalSolverAlgorithm.h>
 #include <AssembleNodeSolverAlgorithm.h>
@@ -39,7 +39,7 @@
 #include <edge_kernels/ScalarEdgeSolverAlg.h>
 #include <edge_kernels/ScalarOpenEdgeKernel.h>
 
-#include <node_kernels/AFTGammaTildaNodeKernel.h>
+#include <node_kernels/AFTGammaNodeKernel.h>
 #include <node_kernels/NodeKernelUtils.h>
 #include <node_kernels/ScalarMassBDFNodeKernel.h>
 #include <node_kernels/ScalarGclNodeKernel.h>
@@ -64,49 +64,48 @@
 namespace sierra {
 namespace kynema_ugf {
 
-AFTGammaTildaEquationSystem::AFTGammaTildaEquationSystem(
-  EquationSystems& eqSystems)
-  : EquationSystem(eqSystems, "AFTGammaTildaEQS", "aft_gamma_tilda"),
-    managePNG_(realm_.get_consistent_mass_matrix_png("aft_gamma_tilda")),
-    gammaTilda_(NULL),
-    dgtdx_(NULL),
+AFTGammaEquationSystem::AFTGammaEquationSystem(EquationSystems& eqSystems)
+  : EquationSystem(eqSystems, "AFTGammaEQS", "aft_gamma"),
+    managePNG_(realm_.get_consistent_mass_matrix_png("aft_gamma")),
+    aftGamma_(NULL),
+    dgammadx_(NULL),
     gammaTmp_(NULL),
     visc_(NULL),
     tvisc_(NULL),
     evisc_(NULL),
-    nodalGradAlgDriver_(realm_, "aft_gamma_tilda", "dgtdx")
+    nodalGradAlgDriver_(realm_, "aft_gamma", "dgammadx")
 {
-  dofName_ = "aft_gamma_tilda";
+  dofName_ = "aft_gamma";
 
   std::string solverName =
-    realm_.equationSystems_.get_solver_block_name("aft_gamma_tilda");
+    realm_.equationSystems_.get_solver_block_name("aft_gamma");
   LinearSolver* solver = realm_.root()->linearSolvers_->create_solver(
-    solverName, realm_.name(), EQ_AFT_GAMMA_TILDA);
+    solverName, realm_.name(), EQ_AFT_GAMMA);
   linsys_ = LinearSystem::create(realm_, 1, this, solver);
 
-  set_nodal_gradient("aft_gamma_tilda");
+  set_nodal_gradient("aft_gamma");
   KynemaUGFEnv::self().kynema_ugfOutputP0()
-    << "Edge projected nodal gradient for aft_gamma_tilda: "
-    << edgeNodalGradient_ << std::endl;
+    << "Edge projected nodal gradient for aft_gamma: " << edgeNodalGradient_
+    << std::endl;
 
   realm_.push_equation_to_systems(this);
 
   if (managePNG_)
     throw std::runtime_error(
-      "AFTGammaTildaEquationSystem::Error managePNG is not complete");
+      "AFTGammaEquationSystem::Error managePNG is not complete");
 
   // AFT has no k/omega to compute a local Tu, so a constant Tu is required
   if (realm_.get_turb_model_constant(TM_fsti) <= 0.0)
     throw std::runtime_error(
-      "AFTGammaTildaEquationSystem: the AFT transition model requires a "
+      "AFTGammaEquationSystem: the AFT transition model requires a "
       "positive freestream turbulence intensity; set "
       "turbulence_model_constants: fsti: <Tu in %> in solution_options");
 }
 
-AFTGammaTildaEquationSystem::~AFTGammaTildaEquationSystem() = default;
+AFTGammaEquationSystem::~AFTGammaEquationSystem() = default;
 
 void
-AFTGammaTildaEquationSystem::register_nodal_fields(
+AFTGammaEquationSystem::register_nodal_fields(
   const stk::mesh::PartVector& part_vec)
 {
   stk::mesh::MetaData& meta_data = realm_.meta_data();
@@ -115,18 +114,19 @@ AFTGammaTildaEquationSystem::register_nodal_fields(
   const int numStates = realm_.number_of_states();
   stk::mesh::Selector selector = stk::mesh::selectUnion(part_vec);
 
-  gammaTilda_ = &(meta_data.declare_field<double>(
-    stk::topology::NODE_RANK, "aft_gamma_tilda", numStates));
-  stk::mesh::put_field_on_mesh(*gammaTilda_, selector, nullptr);
-  realm_.augment_restart_variable_list("aft_gamma_tilda");
+  aftGamma_ = &(meta_data.declare_field<double>(
+    stk::topology::NODE_RANK, "aft_gamma", numStates));
+  stk::mesh::put_field_on_mesh(*aftGamma_, selector, nullptr);
+  realm_.augment_restart_variable_list("aft_gamma");
 
-  dgtdx_ =
-    &(meta_data.declare_field<double>(stk::topology::NODE_RANK, "dgtdx"));
-  stk::mesh::put_field_on_mesh(*dgtdx_, selector, nDim, nullptr);
-  stk::io::set_field_output_type(*dgtdx_, stk::io::FieldOutputType::VECTOR_3D);
+  dgammadx_ =
+    &(meta_data.declare_field<double>(stk::topology::NODE_RANK, "dgammadx"));
+  stk::mesh::put_field_on_mesh(*dgammadx_, selector, nDim, nullptr);
+  stk::io::set_field_output_type(
+    *dgammadx_, stk::io::FieldOutputType::VECTOR_3D);
 
   gammaTmp_ =
-    &(meta_data.declare_field<double>(stk::topology::NODE_RANK, "gammaTmp"));
+    &(meta_data.declare_field<double>(stk::topology::NODE_RANK, "aftGammaTmp"));
   stk::mesh::put_field_on_mesh(*gammaTmp_, selector, nullptr);
 
   visc_ =
@@ -144,33 +144,32 @@ AFTGammaTildaEquationSystem::register_nodal_fields(
   if (
     numStates > 2 &&
     (!realm_.restarted_simulation() || realm_.support_inconsistent_restart())) {
-    ScalarFieldType& gammaTildaN =
-      gammaTilda_->field_of_state(stk::mesh::StateN);
-    ScalarFieldType& gammaTildaNp1 =
-      gammaTilda_->field_of_state(stk::mesh::StateNP1);
+    ScalarFieldType& aftGammaN = aftGamma_->field_of_state(stk::mesh::StateN);
+    ScalarFieldType& aftGammaNp1 =
+      aftGamma_->field_of_state(stk::mesh::StateNP1);
 
     CopyFieldAlgorithm* theCopyAlg = new CopyFieldAlgorithm(
-      realm_, part_vec, &gammaTildaNp1, &gammaTildaN, 0, 1,
+      realm_, part_vec, &aftGammaNp1, &aftGammaN, 0, 1,
       stk::topology::NODE_RANK);
     copyStateAlg_.push_back(theCopyAlg);
   }
 }
 
 void
-AFTGammaTildaEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
+AFTGammaEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
 {
   const AlgorithmType algType = INTERIOR;
 
-  ScalarFieldType& gammaTildaNp1 =
-    gammaTilda_->field_of_state(stk::mesh::StateNP1);
-  VectorFieldType& dgtdxNone = dgtdx_->field_of_state(stk::mesh::StateNone);
+  ScalarFieldType& aftGammaNp1 = aftGamma_->field_of_state(stk::mesh::StateNP1);
+  VectorFieldType& dgammadxNone =
+    dgammadx_->field_of_state(stk::mesh::StateNone);
 
   if (edgeNodalGradient_ && realm_.realmUsesEdges_) {
     nodalGradAlgDriver_.register_edge_algorithm<ScalarNodalGradEdgeAlg>(
-      algType, part, "aft_gammatilda_nodal_grad", &gammaTildaNp1, &dgtdxNone);
+      algType, part, "aft_gamma_nodal_grad", &aftGammaNp1, &dgammadxNone);
   } else {
     nodalGradAlgDriver_.register_elem_algorithm<ScalarNodalGradElemAlg>(
-      algType, part, "aft_gammatilda_nodal_grad", &gammaTildaNp1, &dgtdxNone,
+      algType, part, "aft_gamma_nodal_grad", &aftGammaNp1, &dgammadxNone,
       edgeNodalGradient_);
   }
 
@@ -180,18 +179,17 @@ AFTGammaTildaEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
       SolverAlgorithm* theAlg = NULL;
       if (realm_.realmUsesEdges_) {
         theAlg = new ScalarEdgeSolverAlg(
-          realm_, part, this, gammaTilda_, dgtdx_, evisc_);
+          realm_, part, this, aftGamma_, dgammadx_, evisc_);
       } else {
         throw std::runtime_error(
-          "AFTGAMMATILDA: Attempt to use non-NGP element solver algorithm");
+          "AFTGAMMA: Attempt to use non-NGP element solver algorithm");
       }
       solverAlgDriver_->solverAlgMap_[algType] = theAlg;
 
-      auto isrc =
-        realm_.solutionOptions_->elemSrcTermsMap_.find("aft_gamma_tilda");
+      auto isrc = realm_.solutionOptions_->elemSrcTermsMap_.find("aft_gamma");
       if (isrc != realm_.solutionOptions_->elemSrcTermsMap_.end()) {
         throw std::runtime_error(
-          "AFTGammaTildaEquationSystem::Error can not use element source terms "
+          "AFTGammaEquationSystem::Error can not use element source terms "
           "for an edge-based scheme");
       }
     } else {
@@ -199,8 +197,7 @@ AFTGammaTildaEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
     }
 
     std::vector<std::string> checkAlgNames = {
-      "aft_gamma_tilda_time_derivative",
-      "lumped_aft_gamma_tilda_time_derivative"};
+      "aft_gamma_time_derivative", "lumped_aft_gamma_time_derivative"};
     bool elementMassAlg = supp_alg_is_requested(checkAlgNames);
 
     auto& solverAlgMap = solverAlgDriver_->solverAlgMap_;
@@ -209,20 +206,19 @@ AFTGammaTildaEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
       [&](AssembleNGPNodeSolverAlgorithm& nodeAlg) {
         if (!elementMassAlg)
           nodeAlg.add_kernel<ScalarMassBDFNodeKernel>(
-            realm_.bulk_data(), gammaTilda_);
-        nodeAlg.add_kernel<AFTGammaTildaNodeKernel>(realm_.meta_data());
+            realm_.bulk_data(), aftGamma_);
+        nodeAlg.add_kernel<AFTGammaNodeKernel>(realm_.meta_data());
       },
       [&](AssembleNGPNodeSolverAlgorithm& nodeAlg, std::string& srcName) {
         if (srcName == "gcl") {
           nodeAlg.add_kernel<ScalarGclNodeKernel>(
-            realm_.bulk_data(), gammaTilda_);
+            realm_.bulk_data(), aftGamma_);
         } else {
-          throw std::runtime_error(
-            "AFTGAMMATILDA: Invalid source term: " + srcName);
+          throw std::runtime_error("AFTGAMMA: Invalid source term: " + srcName);
         }
       });
   } else {
-    throw std::runtime_error("AFTGAMMATILDA: Element terms not supported");
+    throw std::runtime_error("AFTGAMMA: Element terms not supported");
   }
 
   if (!effDiffFluxAlg_) {
@@ -234,21 +230,21 @@ AFTGammaTildaEquationSystem::register_interior_algorithm(stk::mesh::Part* part)
 }
 
 void
-AFTGammaTildaEquationSystem::register_inflow_bc(
+AFTGammaEquationSystem::register_inflow_bc(
   stk::mesh::Part* part,
   const stk::topology& /*theTopo*/,
   const InflowBoundaryConditionData& inflowBCData)
 {
   const AlgorithmType algType = INFLOW;
 
-  ScalarFieldType& gammaTildaNp1 =
-    gammaTilda_->field_of_state(stk::mesh::StateNP1);
-  VectorFieldType& dgtdxNone = dgtdx_->field_of_state(stk::mesh::StateNone);
+  ScalarFieldType& aftGammaNp1 = aftGamma_->field_of_state(stk::mesh::StateNP1);
+  VectorFieldType& dgammadxNone =
+    dgammadx_->field_of_state(stk::mesh::StateNone);
 
   stk::mesh::MetaData& meta_data = realm_.meta_data();
 
-  ScalarFieldType* theBcField = &(meta_data.declare_field<double>(
-    stk::topology::NODE_RANK, "aft_gamma_tilda_bc"));
+  ScalarFieldType* theBcField = &(
+    meta_data.declare_field<double>(stk::topology::NODE_RANK, "aft_gamma_bc"));
   stk::mesh::put_field_on_mesh(*theBcField, *part, nullptr);
 
   std::vector<double> userSpec(1, 0.0);
@@ -263,17 +259,17 @@ AFTGammaTildaEquationSystem::register_inflow_bc(
     bcDataAlg_.push_back(auxAlg);
 
   CopyFieldAlgorithm* theCopyAlg = new CopyFieldAlgorithm(
-    realm_, part, theBcField, &gammaTildaNp1, 0, 1, stk::topology::NODE_RANK);
+    realm_, part, theBcField, &aftGammaNp1, 0, 1, stk::topology::NODE_RANK);
   bcDataMapAlg_.push_back(theCopyAlg);
 
   nodalGradAlgDriver_.register_face_algorithm<ScalarNodalGradBndryElemAlg>(
-    algType, part, "aft_gammatilda_nodal_grad", &gammaTildaNp1, &dgtdxNone,
+    algType, part, "aft_gamma_nodal_grad", &aftGammaNp1, &dgammadxNone,
     edgeNodalGradient_);
 
   auto itd = solverAlgDriver_->solverDirichAlgMap_.find(algType);
   if (itd == solverAlgDriver_->solverDirichAlgMap_.end()) {
     DirichletBC* theAlg =
-      new DirichletBC(realm_, this, part, &gammaTildaNp1, theBcField, 0, 1);
+      new DirichletBC(realm_, this, part, &aftGammaNp1, theBcField, 0, 1);
     solverAlgDriver_->solverDirichAlgMap_[algType] = theAlg;
   } else {
     itd->second->partVec_.push_back(part);
@@ -281,21 +277,21 @@ AFTGammaTildaEquationSystem::register_inflow_bc(
 }
 
 void
-AFTGammaTildaEquationSystem::register_open_bc(
+AFTGammaEquationSystem::register_open_bc(
   stk::mesh::Part* part,
   const stk::topology& partTopo,
   const OpenBoundaryConditionData& /*openBCData*/)
 {
   const AlgorithmType algType = OPEN;
 
-  ScalarFieldType& gammaTildaNp1 =
-    gammaTilda_->field_of_state(stk::mesh::StateNP1);
-  VectorFieldType& dgtdxNone = dgtdx_->field_of_state(stk::mesh::StateNone);
+  ScalarFieldType& aftGammaNp1 = aftGamma_->field_of_state(stk::mesh::StateNP1);
+  VectorFieldType& dgammadxNone =
+    dgammadx_->field_of_state(stk::mesh::StateNone);
 
   stk::mesh::MetaData& meta_data = realm_.meta_data();
 
   ScalarFieldType* theBcField = &(meta_data.declare_field<double>(
-    stk::topology::NODE_RANK, "open_aft_gamma_tilda_bc"));
+    stk::topology::NODE_RANK, "open_aft_gamma_bc"));
   stk::mesh::put_field_on_mesh(*theBcField, *part, nullptr);
 
   std::vector<double> userSpec(1, 0.0);
@@ -305,7 +301,7 @@ AFTGammaTildaEquationSystem::register_open_bc(
   bcDataAlg_.push_back(auxAlg);
 
   nodalGradAlgDriver_.register_face_algorithm<ScalarNodalGradBndryElemAlg>(
-    algType, part, "aft_gammatilda_nodal_grad", &gammaTildaNp1, &dgtdxNone,
+    algType, part, "aft_gamma_nodal_grad", &aftGammaNp1, &dgammadxNone,
     edgeNodalGradient_);
 
   if (realm_.realmUsesEdges_) {
@@ -322,64 +318,64 @@ AFTGammaTildaEquationSystem::register_open_bc(
 
     build_face_topo_kernel_automatic<ScalarOpenEdgeKernel>(
       partTopo, *this, activeKernels, "AFTGamma_open", realm_.meta_data(),
-      *realm_.solutionOptions_, gammaTilda_, theBcField, dataPreReqs);
+      *realm_.solutionOptions_, aftGamma_, theBcField, dataPreReqs);
   } else {
     throw std::runtime_error(
-      "AFTGAMMATILDA: Attempt to use non-NGP element open algorithm");
+      "AFTGAMMA: Attempt to use non-NGP element open algorithm");
   }
 }
 
 void
-AFTGammaTildaEquationSystem::register_wall_bc(
+AFTGammaEquationSystem::register_wall_bc(
   stk::mesh::Part* part,
   const stk::topology& /*theTopo*/,
   const WallBoundaryConditionData& /*wallBCData*/)
 {
   const AlgorithmType algType = WALL;
 
-  ScalarFieldType& gammaTildaNp1 =
-    gammaTilda_->field_of_state(stk::mesh::StateNP1);
-  VectorFieldType& dgtdxNone = dgtdx_->field_of_state(stk::mesh::StateNone);
+  ScalarFieldType& aftGammaNp1 = aftGamma_->field_of_state(stk::mesh::StateNP1);
+  VectorFieldType& dgammadxNone =
+    dgammadx_->field_of_state(stk::mesh::StateNone);
 
   nodalGradAlgDriver_.register_face_algorithm<ScalarNodalGradBndryElemAlg>(
-    algType, part, "aft_gammatilda_nodal_grad", &gammaTildaNp1, &dgtdxNone,
+    algType, part, "aft_gamma_nodal_grad", &aftGammaNp1, &dgammadxNone,
     edgeNodalGradient_);
 }
 
 void
-AFTGammaTildaEquationSystem::register_symmetry_bc(
+AFTGammaEquationSystem::register_symmetry_bc(
   stk::mesh::Part* part,
   const stk::topology& /*theTopo*/,
   const SymmetryBoundaryConditionData& /*symmetryBCData*/)
 {
   const AlgorithmType algType = SYMMETRY;
 
-  ScalarFieldType& gammaTildaNp1 =
-    gammaTilda_->field_of_state(stk::mesh::StateNP1);
-  VectorFieldType& dgtdxNone = dgtdx_->field_of_state(stk::mesh::StateNone);
+  ScalarFieldType& aftGammaNp1 = aftGamma_->field_of_state(stk::mesh::StateNP1);
+  VectorFieldType& dgammadxNone =
+    dgammadx_->field_of_state(stk::mesh::StateNone);
 
   nodalGradAlgDriver_.register_face_algorithm<ScalarNodalGradBndryElemAlg>(
-    algType, part, "aft_gammatilda_nodal_grad", &gammaTildaNp1, &dgtdxNone,
+    algType, part, "aft_gamma_nodal_grad", &aftGammaNp1, &dgammadxNone,
     edgeNodalGradient_);
 }
 
 void
-AFTGammaTildaEquationSystem::register_overset_bc()
+AFTGammaEquationSystem::register_overset_bc()
 {
-  create_constraint_algorithm(gammaTilda_);
+  create_constraint_algorithm(aftGamma_);
 
-  equationSystems_.register_overset_field_update(gammaTilda_, 1, 1);
+  equationSystems_.register_overset_field_update(aftGamma_, 1, 1);
 }
 
 void
-AFTGammaTildaEquationSystem::initialize()
+AFTGammaEquationSystem::initialize()
 {
   solverAlgDriver_->initialize_connectivity();
   linsys_->finalizeLinearSystem();
 }
 
 void
-AFTGammaTildaEquationSystem::reinitialize_linear_system()
+AFTGammaEquationSystem::reinitialize_linear_system()
 {
   if (decoupledOverset_ && linsys_->config().reuseLinSysIfPossible())
     return;
@@ -387,9 +383,9 @@ AFTGammaTildaEquationSystem::reinitialize_linear_system()
   delete linsys_;
 
   std::string solverName =
-    realm_.equationSystems_.get_solver_block_name("aft_gamma_tilda");
+    realm_.equationSystems_.get_solver_block_name("aft_gamma");
   LinearSolver* solver = realm_.root()->linearSolvers_->reinitialize_solver(
-    solverName, realm_.name(), EQ_AFT_GAMMA_TILDA);
+    solverName, realm_.name(), EQ_AFT_GAMMA);
   linsys_ = LinearSystem::create(realm_, 1, this, solver);
 
   solverAlgDriver_->initialize_connectivity();
@@ -397,7 +393,7 @@ AFTGammaTildaEquationSystem::reinitialize_linear_system()
 }
 
 void
-AFTGammaTildaEquationSystem::solve_and_update()
+AFTGammaEquationSystem::solve_and_update()
 {
   assemble_nodal_gradient();
   compute_effective_diff_flux_coeff();
@@ -412,7 +408,7 @@ AFTGammaTildaEquationSystem::solve_and_update()
       update_and_clip();
 
       if (decoupledOverset_ && realm_.hasOverset_)
-        realm_.overset_field_update(gammaTilda_, 1, 1);
+        realm_.overset_field_update(aftGamma_, 1, 1);
     }
 
     assemble_nodal_gradient();
@@ -420,7 +416,7 @@ AFTGammaTildaEquationSystem::solve_and_update()
 }
 
 void
-AFTGammaTildaEquationSystem::update_and_clip()
+AFTGammaEquationSystem::update_and_clip()
 {
   using MeshIndex = kynema_ugf_ngp::NGPMeshTraits<>::MeshIndex;
 
@@ -429,8 +425,8 @@ AFTGammaTildaEquationSystem::update_and_clip()
   const auto& ngpMesh = meshInfo.ngp_mesh();
   const auto& fieldMgr = meshInfo.ngp_field_manager();
 
-  auto& gammaTildaNp1 =
-    fieldMgr.get_field<double>(gammaTilda_->mesh_meta_data_ordinal());
+  auto& aftGammaNp1 =
+    fieldMgr.get_field<double>(aftGamma_->mesh_meta_data_ordinal());
   const auto& gammaTmp =
     fieldMgr.get_field<double>(gammaTmp_->mesh_meta_data_ordinal());
   auto* turbViscosity =
@@ -440,21 +436,20 @@ AFTGammaTildaEquationSystem::update_and_clip()
     (meta.locally_owned_part() | meta.globally_shared_part()) &
     stk::mesh::selectField(*turbViscosity);
 
-  gammaTildaNp1.sync_to_device();
+  aftGammaNp1.sync_to_device();
 
   kynema_ugf_ngp::run_entity_algorithm(
     "AFTGamma::update_and_clip", ngpMesh, stk::topology::NODE_RANK, sel,
     KOKKOS_LAMBDA(const MeshIndex& mi) {
-      const double gammaTildaNew =
-        gammaTildaNp1.get(mi, 0) + gammaTmp.get(mi, 0);
-      gammaTildaNp1.get(mi, 0) = stk::math::min(gammaTildaNew, 0.0);
+      const double aftGammaNew = aftGammaNp1.get(mi, 0) + gammaTmp.get(mi, 0);
+      aftGammaNp1.get(mi, 0) = stk::math::min(aftGammaNew, 0.0);
     });
 
-  gammaTildaNp1.modify_on_device();
+  aftGammaNp1.modify_on_device();
 }
 
 void
-AFTGammaTildaEquationSystem::assemble_nodal_gradient()
+AFTGammaEquationSystem::assemble_nodal_gradient()
 {
   const double timeA = -KynemaUGFEnv::self().kynema_ugf_time();
   nodalGradAlgDriver_.execute();
@@ -462,7 +457,7 @@ AFTGammaTildaEquationSystem::assemble_nodal_gradient()
 }
 
 void
-AFTGammaTildaEquationSystem::compute_effective_diff_flux_coeff()
+AFTGammaEquationSystem::compute_effective_diff_flux_coeff()
 {
   const double timeA = -KynemaUGFEnv::self().kynema_ugf_time();
   effDiffFluxAlg_->execute();
@@ -470,22 +465,22 @@ AFTGammaTildaEquationSystem::compute_effective_diff_flux_coeff()
 }
 
 void
-AFTGammaTildaEquationSystem::predict_state()
+AFTGammaEquationSystem::predict_state()
 {
   const auto& ngpMesh = realm_.ngp_mesh();
   const auto& fieldMgr = realm_.ngp_field_manager();
-  const auto& gammaTildaN = fieldMgr.get_field<double>(
-    gammaTilda_->field_of_state(stk::mesh::StateN).mesh_meta_data_ordinal());
-  auto& gammaTildaNp1 = fieldMgr.get_field<double>(
-    gammaTilda_->field_of_state(stk::mesh::StateNP1).mesh_meta_data_ordinal());
+  const auto& aftGammaN = fieldMgr.get_field<double>(
+    aftGamma_->field_of_state(stk::mesh::StateN).mesh_meta_data_ordinal());
+  auto& aftGammaNp1 = fieldMgr.get_field<double>(
+    aftGamma_->field_of_state(stk::mesh::StateNP1).mesh_meta_data_ordinal());
 
   const auto& meta = realm_.meta_data();
   const stk::mesh::Selector sel =
     (meta.locally_owned_part() | meta.globally_shared_part() |
      meta.aura_part()) &
-    stk::mesh::selectField(*gammaTilda_);
-  kynema_ugf_ngp::field_copy(ngpMesh, sel, gammaTildaNp1, gammaTildaN);
-  gammaTildaNp1.modify_on_device();
+    stk::mesh::selectField(*aftGamma_);
+  kynema_ugf_ngp::field_copy(ngpMesh, sel, aftGammaNp1, aftGammaN);
+  aftGammaNp1.modify_on_device();
 }
 
 } // namespace kynema_ugf

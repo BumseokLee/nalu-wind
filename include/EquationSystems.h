@@ -39,7 +39,7 @@ namespace kynema_ugf {
 class Realm;
 class EquationSystem;
 class AFTNTildaEquationSystem;
-class AFTGammaTildaEquationSystem;
+class AFTGammaEquationSystem;
 class Simulation;
 class AlgorithmDriver;
 class UpdateOversetFringeAlgorithmDriver;

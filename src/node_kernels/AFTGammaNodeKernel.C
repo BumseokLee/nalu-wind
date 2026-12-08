@@ -6,7 +6,7 @@
 // This software is released under the BSD 3-clause license. See LICENSE file
 // for more details.
 
-#include "node_kernels/AFTGammaTildaNodeKernel.h"
+#include "node_kernels/AFTGammaNodeKernel.h"
 #include "Realm.h"
 #include "SimdInterface.h"
 #include "utils/StkHelpers.h"
@@ -16,11 +16,10 @@
 namespace sierra {
 namespace kynema_ugf {
 
-AFTGammaTildaNodeKernel::AFTGammaTildaNodeKernel(
-  const stk::mesh::MetaData& meta)
-  : NGPNodeKernel<AFTGammaTildaNodeKernel>(),
+AFTGammaNodeKernel::AFTGammaNodeKernel(const stk::mesh::MetaData& meta)
+  : NGPNodeKernel<AFTGammaNodeKernel>(),
     nTildaID_(get_field_ordinal(meta, "aft_n_tilda")),
-    gammaTildaID_(get_field_ordinal(meta, "aft_gamma_tilda")),
+    aftGammaID_(get_field_ordinal(meta, "aft_gamma")),
     densityID_(get_field_ordinal(meta, "density")),
     viscosityID_(get_field_ordinal(meta, "viscosity")),
     tviscID_(get_field_ordinal(meta, "turbulent_viscosity")),
@@ -31,12 +30,12 @@ AFTGammaTildaNodeKernel::AFTGammaTildaNodeKernel(
 }
 
 void
-AFTGammaTildaNodeKernel::setup(Realm& realm)
+AFTGammaNodeKernel::setup(Realm& realm)
 {
   const auto& fieldMgr = realm.ngp_field_manager();
 
   nTilda_ = fieldMgr.get_field<double>(nTildaID_);
-  gammaTilda_ = fieldMgr.get_field<double>(gammaTildaID_);
+  aftGamma_ = fieldMgr.get_field<double>(aftGammaID_);
   density_ = fieldMgr.get_field<double>(densityID_);
   viscosity_ = fieldMgr.get_field<double>(viscosityID_);
   tvisc_ = fieldMgr.get_field<double>(tviscID_);
@@ -48,7 +47,7 @@ AFTGammaTildaNodeKernel::setup(Realm& realm)
 
 KOKKOS_FUNCTION
 void
-AFTGammaTildaNodeKernel::execute(
+AFTGammaNodeKernel::execute(
   NodeKernelTraits::LhsType& lhs,
   NodeKernelTraits::RhsType& rhs,
   const stk::mesh::FastMeshIndex& node)
@@ -56,7 +55,7 @@ AFTGammaTildaNodeKernel::execute(
   using DblType = NodeKernelTraits::DblType;
 
   const DblType nTilda = nTilda_.get(node, 0);
-  const DblType gammaTilda = gammaTilda_.get(node, 0);
+  const DblType aftGamma = aftGamma_.get(node, 0);
   const DblType rho = density_.get(node, 0);
   const DblType mu = viscosity_.get(node, 0);
   const DblType muT = tvisc_.get(node, 0);
@@ -90,7 +89,7 @@ AFTGammaTildaNodeKernel::execute(
   const DblType fTurb =
     stk::math::exp(-stk::math::pow(turbulenceReynolds / 2.0, 4.0));
 
-  const DblType intermittency = stk::math::exp(gammaTilda);
+  const DblType intermittency = stk::math::exp(aftGamma);
   const DblType productionCoefficient = 100.0 * rho * strainMagnitude * Fonset;
   const DblType destructionCoefficient =
     0.06 * rho * vorticityMagnitude * fTurb;

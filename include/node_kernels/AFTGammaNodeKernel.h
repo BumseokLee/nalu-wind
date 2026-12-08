@@ -6,8 +6,8 @@
 // This software is released under the BSD 3-clause license. See LICENSE file
 // for more details.
 
-#ifndef AFTGAMMATILDANODEKERNEL_H
-#define AFTGAMMATILDANODEKERNEL_H
+#ifndef AFTGAMMANODEKERNEL_H
+#define AFTGAMMANODEKERNEL_H
 
 #include "node_kernels/NodeKernel.h"
 #include "stk_mesh/base/NgpField.hpp"
@@ -17,15 +17,15 @@ namespace kynema_ugf {
 
 class Realm;
 
-class AFTGammaTildaNodeKernel : public NGPNodeKernel<AFTGammaTildaNodeKernel>
+class AFTGammaNodeKernel : public NGPNodeKernel<AFTGammaNodeKernel>
 {
 public:
-  AFTGammaTildaNodeKernel(const stk::mesh::MetaData&);
+  AFTGammaNodeKernel(const stk::mesh::MetaData&);
 
-  AFTGammaTildaNodeKernel() = delete;
+  AFTGammaNodeKernel() = delete;
 
   KOKKOS_DEFAULTED_FUNCTION
-  virtual ~AFTGammaTildaNodeKernel() = default;
+  virtual ~AFTGammaNodeKernel() = default;
 
   virtual void setup(Realm&) override;
 
@@ -37,7 +37,7 @@ public:
 
 private:
   stk::mesh::NgpField<double> nTilda_;
-  stk::mesh::NgpField<double> gammaTilda_;
+  stk::mesh::NgpField<double> aftGamma_;
   stk::mesh::NgpField<double> density_;
   stk::mesh::NgpField<double> viscosity_;
   stk::mesh::NgpField<double> tvisc_;
@@ -45,7 +45,7 @@ private:
   stk::mesh::NgpField<double> dualNodalVolume_;
 
   unsigned nTildaID_{stk::mesh::InvalidOrdinal};
-  unsigned gammaTildaID_{stk::mesh::InvalidOrdinal};
+  unsigned aftGammaID_{stk::mesh::InvalidOrdinal};
   unsigned densityID_{stk::mesh::InvalidOrdinal};
   unsigned viscosityID_{stk::mesh::InvalidOrdinal};
   unsigned tviscID_{stk::mesh::InvalidOrdinal};
@@ -60,4 +60,4 @@ private:
 } // namespace kynema_ugf
 } // namespace sierra
 
-#endif /* AFTGAMMATILDANODEKERNEL_H */
+#endif /* AFTGAMMANODEKERNEL_H */

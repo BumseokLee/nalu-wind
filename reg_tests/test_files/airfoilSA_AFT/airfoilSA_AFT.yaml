@@ -153,7 +153,7 @@ realms:
         velocity: solve_mom
         sa_nu_tilda: solve_scalar
         aft_n_tilda: solve_scalar
-        aft_gamma_tilda: solve_scalar
+        aft_gamma: solve_scalar
         pressure: solve_elliptic
         ndtw: solve_wall
 
@@ -179,7 +179,7 @@ realms:
             max_iterations: 1
             convergence_tolerance: 1e-8
 
-        - AFTGammaTilda:
+        - AFTGamma:
             name: myAFTGamma
             max_iterations: 1
             convergence_tolerance: 1e-8
@@ -193,7 +193,7 @@ realms:
           # 0.1 * nu_inf
           sa_nu_tilda: 8.525e-07
           aft_n_tilda: 0.0
-          aft_gamma_tilda: 0.0
+          aft_gamma: 0.0
 
     material_properties:
       target_name: [Flow-QUAD]
@@ -237,19 +237,19 @@ realms:
             velocity: 1.0
             sa_nu_tilda: 1.0
             aft_n_tilda: 1.0
-            aft_gamma_tilda: 1.0
+            aft_gamma: 1.0
 
         - upw_factor:
             velocity: 1.0
             sa_nu_tilda: 0.0
             aft_n_tilda: 0.0
-            aft_gamma_tilda: 0.0
+            aft_gamma: 0.0
 
         - alpha_upw:
             velocity: 1.0
             sa_nu_tilda: 1.0
             aft_n_tilda: 1.0
-            aft_gamma_tilda: 1.0
+            aft_gamma: 1.0
 
         - noc_correction:
             pressure: yes
@@ -264,14 +264,14 @@ realms:
             pressure: element
             sa_nu_tilda: element
             aft_n_tilda: element
-            aft_gamma_tilda: element
+            aft_gamma: element
 
         - relaxation_factor:
             velocity: 0.7
             pressure: 0.3
             sa_nu_tilda: 0.7
             aft_n_tilda: 0.7
-            aft_gamma_tilda: 0.7
+            aft_gamma: 0.7
 
         - turbulence_model_constants:
             fsti: 0.15
@@ -304,7 +304,7 @@ realms:
        - pressure
        - sa_nu_tilda
        - aft_n_tilda
-       - aft_gamma_tilda
+       - aft_gamma
        - turbulent_viscosity
        - minimum_distance_to_wall
 

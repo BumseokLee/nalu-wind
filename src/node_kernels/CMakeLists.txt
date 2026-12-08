@@ -15,7 +15,7 @@ target_sources(${kynema_ugf_lib_name} PRIVATE
   ${CMAKE_CURRENT_SOURCE_DIR}/ScalarGclNodeKernel.C
   ${CMAKE_CURRENT_SOURCE_DIR}/ScalarMassBDFNodeKernel.C
   ${CMAKE_CURRENT_SOURCE_DIR}/AFTNTildaNodeKernel.C
-  ${CMAKE_CURRENT_SOURCE_DIR}/AFTGammaTildaNodeKernel.C
+  ${CMAKE_CURRENT_SOURCE_DIR}/AFTGammaNodeKernel.C
   ${CMAKE_CURRENT_SOURCE_DIR}/SDRSSTAMSNodeKernel.C
   ${CMAKE_CURRENT_SOURCE_DIR}/SANuTildaNodeKernel.C
   ${CMAKE_CURRENT_SOURCE_DIR}/SANuTildaAFTNodeKernel.C

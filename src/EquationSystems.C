@@ -32,7 +32,7 @@
 #include <WilcoxKOmegaEquationSystem.h>
 #include <SpalartAllmarasEquationSystem.h>
 #include <AFTNTildaEquationSystem.h>
-#include <AFTGammaTildaEquationSystem.h>
+#include <AFTGammaEquationSystem.h>
 #include <TurbKineticEnergyEquationSystem.h>
 #include <WallDistEquationSystem.h>
 #include <VolumeOfFluidEquationSystem.h>
@@ -170,12 +170,12 @@ EquationSystems::load(const YAML::Node& y_node)
             KynemaUGFEnv::self().kynema_ugfOutputP0()
               << "eqSys = AFT n-tilde " << std::endl;
           eqSys = new AFTNTildaEquationSystem(*this);
-        } else if (expect_map(y_system, "AFTGammaTilda", true)) {
-          y_eqsys = expect_map(y_system, "AFTGammaTilda", true);
+        } else if (expect_map(y_system, "AFTGamma", true)) {
+          y_eqsys = expect_map(y_system, "AFTGamma", true);
           if (KynemaUGFEnv::self().debug())
             KynemaUGFEnv::self().kynema_ugfOutputP0()
-              << "eqSys = AFT gamma-tilde " << std::endl;
-          eqSys = new AFTGammaTildaEquationSystem(*this);
+              << "eqSys = AFT gamma " << std::endl;
+          eqSys = new AFTGammaEquationSystem(*this);
         } else if (expect_map(y_system, "TurbKineticEnergy", true)) {
           y_eqsys = expect_map(y_system, "TurbKineticEnergy", true);
           if (KynemaUGFEnv::self().debug())

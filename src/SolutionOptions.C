@@ -601,7 +601,7 @@ SolutionOptions::load(const YAML::Node& y_node)
   const YAML::Node y_eq_systems = y_node["equation_systems"];
   if (y_eq_systems && y_eq_systems["systems"]) {
     for (const auto& y_system : y_eq_systems["systems"]) {
-      if (y_system["AFTGammaTilda"])
+      if (y_system["AFTGamma"])
         aftEqActive = true;
     }
   }

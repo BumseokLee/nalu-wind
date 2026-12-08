@@ -318,7 +318,7 @@ SpalartAllmarasEquationSystem::register_interior_algorithm(
     bool elementMassAlg = supp_alg_is_requested(checkAlgNames);
     const bool useAftTransition =
       realm_.meta_data().get_field<double>(
-        stk::topology::NODE_RANK, "aft_gamma_tilda") != nullptr;
+        stk::topology::NODE_RANK, "aft_gamma") != nullptr;
     auto& solverAlgMap = solverAlgDriver_->solverAlgMap_;
     process_ngp_node_kernels(
       solverAlgMap, realm_, part, this,

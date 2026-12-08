@@ -6,8 +6,8 @@
 // This software is released under the BSD 3-clause license. See LICENSE file
 // for more details.
 
-#ifndef AFTGammaTildaEquationSystem_h
-#define AFTGammaTildaEquationSystem_h
+#ifndef AFTGammaEquationSystem_h
+#define AFTGammaEquationSystem_h
 
 #include <EquationSystem.h>
 #include <FieldTypeDef.h>
@@ -24,11 +24,11 @@ class Realm;
 class LinearSystem;
 class EquationSystems;
 
-class AFTGammaTildaEquationSystem : public EquationSystem
+class AFTGammaEquationSystem : public EquationSystem
 {
 public:
-  AFTGammaTildaEquationSystem(EquationSystems& equationSystems);
-  virtual ~AFTGammaTildaEquationSystem();
+  AFTGammaEquationSystem(EquationSystems& equationSystems);
+  virtual ~AFTGammaEquationSystem();
 
   virtual void register_nodal_fields(const stk::mesh::PartVector& part_vec);
 
@@ -66,8 +66,8 @@ public:
 
   const bool managePNG_;
 
-  ScalarFieldType* gammaTilda_;
-  VectorFieldType* dgtdx_;
+  ScalarFieldType* aftGamma_;
+  VectorFieldType* dgammadx_;
   ScalarFieldType* gammaTmp_;
   ScalarFieldType* visc_;
   ScalarFieldType* tvisc_;

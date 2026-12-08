@@ -41,7 +41,7 @@ public:
 
 private:
   stk::mesh::NgpField<double> nuTilda_;
-  stk::mesh::NgpField<double> aftGammaTilda_;
+  stk::mesh::NgpField<double> aftGamma_;
   stk::mesh::NgpField<double> density_;
   stk::mesh::NgpField<double> viscosity_;
   stk::mesh::NgpField<double> dudx_;
@@ -50,7 +50,7 @@ private:
   stk::mesh::NgpField<double> minDistance_;
 
   unsigned nuTildaID_{stk::mesh::InvalidOrdinal};
-  unsigned aftGammaTildaID_{stk::mesh::InvalidOrdinal};
+  unsigned aftGammaID_{stk::mesh::InvalidOrdinal};
   unsigned densityID_{stk::mesh::InvalidOrdinal};
   unsigned viscosityID_{stk::mesh::InvalidOrdinal};
   unsigned dudxID_{stk::mesh::InvalidOrdinal};

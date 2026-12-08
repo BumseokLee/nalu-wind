@@ -35,7 +35,7 @@ namespace sa_neg {
 static constexpr double rhs = 0.022162089083878643;
 static constexpr double lhs = 1.6263089083878639;
 } // namespace sa_neg
-// AFT with gammaTilda = -0.5
+// AFT with aftGamma = -0.5
 namespace aft_std {
 static constexpr double rhs = 0.0053832692827119194;
 static constexpr double lhs = 0.47141203577617979;
@@ -57,8 +57,8 @@ public:
     : LowMachKernelHex8Mesh(),
       nuTilda_(
         &meta_->declare_field<double>(stk::topology::NODE_RANK, "sa_nu_tilda")),
-      gammaTilda_(&meta_->declare_field<double>(
-        stk::topology::NODE_RANK, "aft_gamma_tilda")),
+      aftGamma_(
+        &meta_->declare_field<double>(stk::topology::NODE_RANK, "aft_gamma")),
       visc_(
         &meta_->declare_field<double>(stk::topology::NODE_RANK, "viscosity")),
       minDistance_(&meta_->declare_field<double>(
@@ -67,8 +67,7 @@ public:
       dnutdx_(&meta_->declare_field<double>(stk::topology::NODE_RANK, "dnutdx"))
   {
     stk::mesh::put_field_on_mesh(*nuTilda_, meta_->universal_part(), nullptr);
-    stk::mesh::put_field_on_mesh(
-      *gammaTilda_, meta_->universal_part(), nullptr);
+    stk::mesh::put_field_on_mesh(*aftGamma_, meta_->universal_part(), nullptr);
     stk::mesh::put_field_on_mesh(*visc_, meta_->universal_part(), nullptr);
     stk::mesh::put_field_on_mesh(
       *minDistance_, meta_->universal_part(), nullptr);
@@ -78,7 +77,7 @@ public:
       *dnutdx_, meta_->universal_part(), spatialDim_, nullptr);
   }
 
-  void fill_sa_fields(const double nuTilda, const double gammaTilda = 0.0)
+  void fill_sa_fields(const double nuTilda, const double aftGamma = 0.0)
   {
     LowMachKernelHex8Mesh::fill_mesh_and_init_fields();
 
@@ -87,14 +86,14 @@ public:
 
     stk::mesh::field_fill(1.0, *density_);
     stk::mesh::field_fill(nuTilda, *nuTilda_);
-    stk::mesh::field_fill(gammaTilda, *gammaTilda_);
+    stk::mesh::field_fill(aftGamma, *aftGamma_);
     stk::mesh::field_fill(0.01, *visc_);
     stk::mesh::field_fill(0.1, *minDistance_);
     stk::mesh::field_fill_component(dudx, *dudx_);
     stk::mesh::field_fill_component(dnutdx, *dnutdx_);
 
     for (stk::mesh::FieldBase* fld : std::vector<stk::mesh::FieldBase*>{
-           density_, nuTilda_, gammaTilda_, visc_, minDistance_, dudx_,
+           density_, nuTilda_, aftGamma_, visc_, minDistance_, dudx_,
            dnutdx_}) {
       fld->modify_on_host();
       fld->sync_to_device();
@@ -130,7 +129,7 @@ public:
   }
 
   sierra::kynema_ugf::ScalarFieldType* nuTilda_{nullptr};
-  sierra::kynema_ugf::ScalarFieldType* gammaTilda_{nullptr};
+  sierra::kynema_ugf::ScalarFieldType* aftGamma_{nullptr};
   sierra::kynema_ugf::ScalarFieldType* visc_{nullptr};
   sierra::kynema_ugf::ScalarFieldType* minDistance_{nullptr};
   sierra::kynema_ugf::TensorFieldType* dudx_{nullptr};
