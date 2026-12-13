@@ -15,6 +15,7 @@
 // standard c++
 #include <string>
 #include <map>
+#include <set>
 #include <utility>
 #include <memory>
 #include <vector>
@@ -178,6 +179,11 @@ public:
 
   // turbulence model coeffs
   std::map<TurbulenceModelConstant, double> turbModelConstantMap_;
+  // SA version adjusted for early or late separation (Spalart et al. 2026):
+  // VESSA, ESSA, SA92 (default, original model), LSSA, VLSSA
+  std::string saVersion_{"SA92"};
+  bool saSGActive_{false};
+  std::set<std::string> userTurbModelConstants_;
 
   // numerics related
   std::map<std::string, double> hybridMap_;

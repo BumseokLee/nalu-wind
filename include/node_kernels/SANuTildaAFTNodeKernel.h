@@ -70,6 +70,8 @@ private:
   NodeKernelTraits::DblType Ct3_;
   NodeKernelTraits::DblType Cw1_;
 
+  bool sgActive_{false};
+
   const int nDim_;
 };
 
