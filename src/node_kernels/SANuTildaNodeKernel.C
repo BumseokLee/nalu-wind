@@ -8,6 +8,7 @@
 //
 
 #include "node_kernels/SANuTildaNodeKernel.h"
+#include "node_kernels/SASGHelpers.h"
 #include "Realm.h"
 #include "SolutionOptions.h"
 #include "SimdInterface.h"
@@ -60,6 +61,7 @@ SANuTildaNodeKernel::setup(Realm& realm)
 
   // Derived constant
   Cw1_ = Cb1_ / (kappa_ * kappa_) + (1.0 + Cb2_) / sigma_;
+  sgActive_ = realm.solutionOptions_->saSGActive_;
 }
 
 KOKKOS_FUNCTION
@@ -95,6 +97,16 @@ SANuTildaNodeKernel::execute(
   }
   Omega = stk::math::sqrt(Omega);
 
+  // sqrt(U_i,j U_i,j) for the SA version blending (Spalart et al. 2026)
+  DblType gradNorm = 0.0;
+  if (sgActive_) {
+    for (int k = 0; k < nDim_ * nDim_; ++k) {
+      const DblType dudxk = dudx_.get(node, k);
+      gradNorm += dudxk * dudxk;
+    }
+    gradNorm = stk::math::sqrt(gradNorm);
+  }
+
   // dnutdx dot dnutdx (for Cb2 term)
   DblType dnutdx_sq = 0.0;
   for (int i = 0; i < nDim_; ++i) {
@@ -107,15 +119,20 @@ SANuTildaNodeKernel::execute(
   const DblType S_cb2 = (1.0 / sigma_) * Cb2_ * dnutdx_sq;
 
   if (nuTilda < 0.0) {
+    // Local cb1 of the SA version; nu_t = 0 for nuTilda < 0
+    const DblType Cb1 =
+      sgActive_ ? sa_sg::cb1_hat(
+                    sa_sg::f_sg(DblType(0.0), nu, gradNorm, kappa_, d), Cb1_)
+                : Cb1_;
     // Negative branch: P = Cb1 (1 - Ct3) Omega nuTilda, D = -Cw1 (nuTilda /
     // d)^2
-    const DblType P_neg = Cb1_ * (1.0 - Ct3_) * Omega * nuTilda;
+    const DblType P_neg = Cb1 * (1.0 - Ct3_) * Omega * nuTilda;
     const DblType D_neg = -Cw1_ * (nuTilda / d) * (nuTilda / d);
     rhs(0) += (P_neg - D_neg + S_cb2) * rho * dVol;
 
     // -d(P - D)/dnuTilda is non-negative for Ct3 > 1 and nuTilda < 0
     const DblType jac =
-      -Cb1_ * (1.0 - Ct3_) * Omega - 2.0 * Cw1_ * nuTilda / (d * d);
+      -Cb1 * (1.0 - Ct3_) * Omega - 2.0 * Cw1_ * nuTilda / (d * d);
     lhs(0, 0) += stk::math::max(jac, 0.0) * rho * dVol;
     return;
   }
@@ -130,6 +147,12 @@ SANuTildaNodeKernel::execute(
   const DblType fv1Den = chi3 + Cv1_3;
   const DblType fv1 = chi3 / fv1Den;
   const DblType dfv1dChi = 3.0 * chi2 * Cv1_3 / (fv1Den * fv1Den);
+
+  // Local cb1 of the SA version (Spalart et al. 2026); Cb1_ for SA92
+  const DblType Cb1 =
+    sgActive_
+      ? sa_sg::cb1_hat(sa_sg::f_sg(nuTilda * fv1, nu, gradNorm, kappa_, d), Cb1_)
+      : Cb1_;
 
   // fv2 = 1 - chi / (1 + chi * fv1)
   const DblType onePlusChiFv1 = 1.0 + chi * fv1;
@@ -169,13 +192,10 @@ SANuTildaNodeKernel::execute(
   DblType r = stk::math::min(r_arg, 10.0);
   DblType drdNuTilda = (r_arg < 10.0) ? drArgdNuTilda : 0.0;
 
-  // g = r + Cw2 * (r^6 - r)
-  const DblType r2 = r * r;
-  const DblType r4 = r2 * r2;
-  const DblType r5 = r4 * r;
-  const DblType r6 = r5 * r;
-  const DblType g = r + Cw2_ * (r6 - r);
-  const DblType dgdNuTilda = (1.0 + Cw2_ * (6.0 * r5 - 1.0)) * drdNuTilda;
+  // g = r + Cw2 * (r^6 - r); modified for r > 1 when Cw2 < 0 (VLSSA)
+  DblType g, dgdr;
+  sa_sg::g_function(r, Cw2_, g, dgdr);
+  const DblType dgdNuTilda = dgdr * drdNuTilda;
 
   // fw = g * ((1 + Cw3^6) / (g^6 + Cw3^6))^(1/6)
   const DblType Cw3_6 = Cw3_ * Cw3_ * Cw3_ * Cw3_ * Cw3_ * Cw3_;
@@ -195,25 +215,25 @@ SANuTildaNodeKernel::execute(
   const DblType invKappa2 = 1.0 / (kappa_ * kappa_);
 
   // Production: Cb1 * (1 - ft2) * STilda * nuTilda
-  const DblType P_sa = Cb1_ * (1.0 - ft2) * STilda * nuTilda;
+  const DblType P_sa = Cb1 * (1.0 - ft2) * STilda * nuTilda;
 
   // Destruction: (Cw1 * fw - Cb1 / kappa^2 * ft2) * (nuTilda / d)^2
-  const DblType destCoeff = Cw1_ * fw - Cb1_ * invKappa2 * ft2;
+  const DblType destCoeff = Cw1_ * fw - Cb1 * invKappa2 * ft2;
   const DblType D_sa = destCoeff * (nuTilda / d) * (nuTilda / d);
 
   rhs(0) += (P_sa - D_sa + S_cb2) * rho * dVol;
 
   // LHS linearization using the Positivity recommended by Spalart and Allmaras
   // (1992)
-  const DblType PsdNuTilda = Cb1_ * (1.0 - ft2) * STilda;
+  const DblType PsdNuTilda = Cb1 * (1.0 - ft2) * STilda;
   const DblType DsdNuTilda = destCoeff * nuTilda / (d * d);
   const DblType lhsFac1 = stk::math::max(DsdNuTilda - PsdNuTilda, 0.0);
 
   const DblType dPsdNuTilda =
-    Cb1_ * ((1.0 - ft2) * dSTildadNuTilda - STilda * dft2dNuTilda);
+    Cb1 * ((1.0 - ft2) * dSTildadNuTilda - STilda * dft2dNuTilda);
   const DblType dDsdNuTilda =
     (destCoeff +
-     nuTilda * (Cw1_ * dfwdNuTilda - Cb1_ * invKappa2 * dft2dNuTilda)) /
+     nuTilda * (Cw1_ * dfwdNuTilda - Cb1 * invKappa2 * dft2dNuTilda)) /
     (d * d);
   const DblType lhsFac2 =
     stk::math::max((dDsdNuTilda - dPsdNuTilda) * nuTilda, 0.0);

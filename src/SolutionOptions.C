@@ -12,6 +12,7 @@
 #include <KynemaUGFEnv.h>
 #include <KynemaUGFParsing.h>
 #include <FixPressureAtNodeInfo.h>
+#include <node_kernels/SASGHelpers.h>
 
 // basic c++
 #include <stdexcept>
@@ -280,6 +281,10 @@ SolutionOptions::load(const YAML::Node& y_node)
     // variables, e.g., kappa
     initialize_turbulence_constants();
 
+    // SA version adjusted for early or late separation; applied after the
+    // turbulence_model_constants are read (see end of load())
+    get_if_present(y_solution_options, "sa_version", saVersion_, saVersion_);
+
     // extract possible copy from input fields restoration time
     get_if_present(
       y_solution_options, "input_variables_from_file_restoration_time",
@@ -369,6 +374,7 @@ SolutionOptions::load(const YAML::Node& y_node)
                 TurbulenceModelConstant theConstEnum =
                   TurbulenceModelConstant(k);
                 turbModelConstantMap_[theConstEnum] = theConstValue;
+                userTurbModelConstants_.insert(theConstName);
                 foundIt = true;
                 break;
               }
@@ -596,6 +602,37 @@ SolutionOptions::load(const YAML::Node& y_node)
     }
   }
 
+  // SA version adjusted for early or late separation (Spalart et al. 2026)
+  {
+    const sa_sg::SAVersion* version = nullptr;
+    for (const auto& v : sa_sg::versions()) {
+      if (saVersion_ == v.name)
+        version = &v;
+    }
+    if (version == nullptr) {
+      throw std::runtime_error(
+        "sa_version `" + saVersion_ +
+        "' not recognized. Use VESSA, ESSA, SA92, LSSA or VLSSA.");
+    }
+    if (saVersion_ != "SA92") {
+      if (turbulenceModel_ != TurbulenceModel::SA) {
+        throw std::runtime_error(
+          "sa_version " + saVersion_ + " requires turbulence_model: sa");
+      }
+      if (
+        userTurbModelConstants_.count("saCb1") ||
+        userTurbModelConstants_.count("saCw2")) {
+        throw std::runtime_error(
+          "sa_version " + saVersion_ +
+          " sets saCb1 and saCw2; remove them from "
+          "turbulence_model_constants");
+      }
+      turbModelConstantMap_[TM_saCb1] = version->cb1;
+      turbModelConstantMap_[TM_saCw2] = version->cw2;
+      saSGActive_ = true;
+    }
+  }
+
   // AFT is enabled via its equation systems, not a solution option
   bool aftEqActive = false;
   const YAML::Node y_eq_systems = y_node["equation_systems"];
@@ -615,6 +652,12 @@ SolutionOptions::load(const YAML::Node& y_node)
     << "Turbulence Model is: "
     << TurbulenceModelNames[static_cast<int>(turbulenceModel_)] << " "
     << isTurbulent_ << std::endl;
+  if (turbulenceModel_ == TurbulenceModel::SA) {
+    KynemaUGFEnv::self().kynema_ugfOutputP0()
+      << "SA version is: " << saVersion_ << " (cb1 = "
+      << turbModelConstantMap_[TM_saCb1]
+      << ", cw2 = " << turbModelConstantMap_[TM_saCw2] << ")" << std::endl;
+  }
   if (gammaEqActive_ == true) {
     if (turbModelConstantMap_[TM_fsti] > 0) {
       KynemaUGFEnv::self().kynema_ugfOutputP0()
